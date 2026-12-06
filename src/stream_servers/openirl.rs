@@ -25,15 +25,27 @@ pub struct Stat {
 
 #[derive(Deserialize, Debug)]
 pub struct Peer {
-    pub bitrate: u32,
+    /// Not reported per peer for RIST, see `throughput` instead
+    #[serde(default)]
+    pub bitrate: Option<u32>,
+    #[serde(default)]
+    pub throughput: Option<u32>,
     /// Not reported per peer by every SLS version (e.g. srtla-receiver 1.2.0)
     #[serde(default)]
     pub rtt: Option<f64>,
 }
 
+impl Peer {
+    /// Weight of this peer for the RTT average: its bitrate, or its
+    /// throughput when no bitrate is reported (RIST)
+    fn weight(&self) -> u32 {
+        self.bitrate.or(self.throughput).unwrap_or(0)
+    }
+}
+
 impl Stat {
     /// RTT of the connection, for bonded connections the bitrate-weighted
-    /// average of all active peers with a valid RTT
+    /// (throughput-weighted for RIST) average of all active peers with a valid RTT
     pub fn rtt(&self) -> Option<f64> {
         if let Some(rtt) = self.rtt {
             return Some(rtt);
@@ -43,8 +55,8 @@ impl Stat {
             .peers
             .iter()
             .filter_map(|peer| match peer.rtt {
-                Some(rtt) if peer.bitrate > 0 && rtt.is_finite() && rtt >= 0.0 => {
-                    Some((rtt, peer.bitrate))
+                Some(rtt) if peer.weight() > 0 && rtt.is_finite() && rtt >= 0.0 => {
+                    Some((rtt, peer.weight()))
                 }
                 _ => None,
             })
@@ -306,5 +318,17 @@ mod tests {
         .unwrap();
 
         assert_eq!(stat.rtt(), None);
+    }
+
+    #[test]
+    fn parses_rist_peers_weighted_by_throughput() {
+        // RIST: peers report throughput but no bitrate, no top-level rtt
+        let stat: Stat = serde_json::from_str(
+            r#"{"bitrate":1417,"buffer":1210,"dropped_pkts":0,"jitter":2.018,"peers":[{"connection_id":"2a3c902e","rtt":37.0,"throughput":1053,"uptime":215},{"connection_id":"11bceb64","rtt":41.0,"throughput":1518,"uptime":215}],"quality":68.13,"throughput":1637,"uptime":216}"#,
+        )
+        .unwrap();
+
+        let expected = (37.0 * 1053.0 + 41.0 * 1518.0) / 2571.0;
+        assert!((stat.rtt().unwrap() - expected).abs() < 0.000_001);
     }
 }
