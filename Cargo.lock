@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "noalbs"
-version = "2.21.1"
+version = "2.21.3"
 dependencies = [
  "anyhow",
  "argon2",
