@@ -135,6 +135,7 @@ pub enum ChatLanguage {
     TR,
     ZHTW,
     UK,
+    AR,
 }
 
 impl Display for ChatLanguage {
@@ -155,6 +156,7 @@ impl Display for ChatLanguage {
             ChatLanguage::TR => write!(f, "tr"),
             ChatLanguage::ZHTW => write!(f, "zh_tw"),
             ChatLanguage::UK => write!(f, "uk"),
+            ChatLanguage::AR => write!(f, "ar"),
         }
     }
 }
@@ -181,6 +183,7 @@ impl std::str::FromStr for ChatLanguage {
             "tr" => Ok(ChatLanguage::TR),
             "zh_tw" => Ok(ChatLanguage::ZHTW),
             "uk" => Ok(ChatLanguage::UK),
+            "ar" => Ok(ChatLanguage::AR),
             _ => Err(error::Error::LangNotSupported),
         }
     }

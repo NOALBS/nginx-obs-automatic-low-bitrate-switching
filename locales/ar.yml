@@ -1,0 +1,97 @@
+start:
+    success: "تم بدء البث بنجاح"
+    error: "خطأ: تعذّر بدء البث: %{error}"
+startTwitchTranscoding:
+    trying: "جارٍ محاولة بدء البث مع تحويل الترميز"
+    successNoTranscoding: "تم بدء البث بنجاح دون تحويل الترميز"
+    success: "تم بدء البث مع تحويل الترميز %{attemptsMessage}"
+    attempts: "، عدد المحاولات: %{count}"
+stop:
+    success: "تم إيقاف البث بنجاح"
+    raid: "توقف البث وتمت مداهمة %{display_channel}، يرجى متابعة هذا الرابط %{channel}"
+    error: "خطأ: تعذّر إيقاف البث: %{error}"
+switch:
+    noParams: "لم يتم تحديد مشهد"
+    success: "تم التبديل إلى المشهد \"%{scene}\" بنجاح"
+    error: "خطأ: تعذّر التبديل إلى المشهد \"%{scene}\""
+source:
+    noParams: "لم يتم تحديد مصدر"
+    success: "تم %{status} المصدر \"%{name}\" بنجاح"
+    error: "خطأ في تبديل حالة المصدر \"%{name}\""
+    enabled: "تفعيل"
+    disabled: "تعطيل"
+bitrate:
+    success: "%{name}: %{message}"
+    error: "لا يوجد اتصال :("
+trigger:
+    success: "تم ضبط الحد على %{number} بنجاح"
+    successDisabled: "تم تعطيل الحد بنجاح"
+    error: "خطأ في تعديل الحد: %{number} ليست قيمة صالحة"
+    current: "الحد الحالي مضبوط على %{number}"
+    disabled: "الحد الحالي معطّل"
+sourceinfo:
+    noInfo: "لا توجد معلومات"
+    notFound: "خطأ: لم يتم العثور على خادم بالاسم: %{name}"
+serverinfo:
+    noInfo: "لا تتوفر معلومات عن الخادم"
+    success: "المشهد: %{scene}، معدل البت: %{bitrate} Kbps، الإطارات: %{fps}، الإطارات المفقودة بسبب: الشبكة: %{network}، تأخر العرض: %{rendering}، تأخر الترميز: %{encoding}، المعالج: %{cpu}، الذاكرة: %{memory}، مساحة القرص الحرة: %{disk}"
+rec:
+    started: "بدأ التسجيل"
+    stopped: "توقف التسجيل"
+    errorStatus: "خطأ في الحصول على حالة التسجيل"
+    errorToggle: "خطأ في تبديل حالة التسجيل"
+fix:
+    try: "جارٍ محاولة إصلاح البث"
+    error: "خطأ في إصلاح البث"
+refresh:
+    try: "جارٍ تحديث البث"
+    error: "خطأ في تحديث البث"
+    success: "اكتمل تحديث البث"
+    noScene: "لم يتم ضبط مشهد للتحديث، سيتم استخدام الإصلاح بدلًا منه"
+alias:
+    success: "تمت إضافة الاسم المستعار %{alias} -> %{command}"
+    removed: "تمت إزالة الاسم المستعار %{alias}"
+    errorCommand: "الأمر %{command} غير موجود"
+    errorAlias: "الاسم المستعار %{alias} غير موجود"
+    errorAlreadyUsed: "%{alias} مستخدم بالفعل كاسم مستعار"
+    errorIncorrectArguments: "خطأ: الوسائط المعطاة غير صحيحة"
+sceneSwitch:
+    switch: "تم التبديل إلى المشهد \"%{scene}\""
+offlineTimeout:
+    timeout: "انتهت مهلة عدم الاتصال، جارٍ إيقاف البث"
+handleCommands:
+    public: "الأوامر العامة %{condition}"
+    mod: "أوامر المشرفين %{condition}"
+    notify: "إشعار التبديل التلقائي %{condition}"
+    autostop: "الإيقاف التلقائي للبث %{condition}"
+    enabled: "مفعّل"
+    disabled: "معطّل"
+noalbs:
+    prefix: "تم تحديث بادئة NOALBS إلى %{prefix}"
+    errorPrefix: "تعذّر تحديث بادئة NOALBS"
+    switcherEnabled: "تم تفعيل المبدّل بنجاح"
+    switcherDisabled: "تم تعطيل المبدّل بنجاح"
+    instantSwitch: "التبديل الفوري عند الاستعادة %{condition}"
+    langError: "تعذّر تحديث لغة NOALBS"
+    langErrorInvalid: "خطأ في تعديل اللغة: %{lang} ليست قيمة صالحة"
+    langSuccess: "تم تحديث لغة NOALBS إلى %{lang}"
+    retryCount: "عدد إعادة المحاولة الحالي مضبوط على %{count}"
+    retryError: "خطأ في تعديل عدد إعادة المحاولة: %{count} ليست قيمة صالحة"
+    retrySuccess: "تم ضبط عدد إعادة المحاولة على %{count}"
+    ignoreAdded: "تمت إضافة %{username} إلى قائمة التجاهل في NOALBS"
+    ignoreRemoved: "تمت إزالة %{username} من قائمة التجاهل في NOALBS"
+    ignoreNoUsername: "لم يتم تقديم اسم مستخدم"
+scene:
+    success: "جارٍ التبديل إلى مشهد %{scene}"
+    error: "لم يتم ضبط مشهد %{scene}"
+collection:
+    noParams: "لم يتم تحديد مجموعة"
+    notFound: "خطأ: لم يتم العثور على مجموعة بالاسم: %{collection}"
+    success: "تم التبديل إلى المجموعة \"%{collection}\" بنجاح"
+    error: "خطأ: تعذّر التبديل إلى المجموعة \"%{collection}\""
+    note: "ملاحظة: سيتغير الملف الشخصي فقط عندما لا يكون هناك بث"
+streamserver:
+    noParams: "لم يتم تحديد خادم بث"
+    notFound: "خطأ: لم يتم العثور على خادم بث بالاسم: %{name}"
+    successEnabled: "تم تفعيل خادم البث %{name} بنجاح"
+    successDisabled: "تم تعطيل خادم البث %{name} بنجاح"
