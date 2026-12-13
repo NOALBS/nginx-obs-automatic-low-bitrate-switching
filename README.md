@@ -453,7 +453,7 @@ Example stream server object:
 ```
 
 - `streamServer`: Replace the entire `streamServer` section with the one of [these](#stream-server-objects).
-- `type`: Nginx, NodeMediaServer, Nimble, SrtLiveServer, Belabox, Mediamtx, WebSocket, or GoIrl
+- `type`: Nginx, NodeMediaServer, Nimble, SrtLiveServer, SlsSrtla, Belabox, Mediamtx, WebSocket, or GoIrl
 - `name`: A unique name to distinguish the server
 - `priority`: Decides which stream server to monitor when multiple are online. 0 is consired the highest.
 - `overrideScenes`: Optional field to override the default scenes
@@ -788,6 +788,17 @@ NOALBS keeps a connection open to go-irl and uses the stats of the incoming SRT 
 ```
 
 - `statsUrl`: URL to OpenIRL stats page
+
+### Using sls-srtla
+
+```JSON
+  "streamServer": {
+    "type": "SlsSrtla",
+    "statsUrl": "https://hostname:8181/stats?key=sts_0123456789abcdef",
+  },
+```
+
+- `statsUrl`: URL to the [sls-srtla](https://github.com/AlexanderWagnerDev/sls-srtla) stats endpoint with the stream's stats key. The adapter reads the native `stats.v1` format, so no `&slsstats` or `&openirlstats` flag is needed. Works for plain SRT and SRTLA publishers.
 
 ### Using OpenRTMP
 
