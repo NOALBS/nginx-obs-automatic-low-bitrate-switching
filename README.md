@@ -798,7 +798,7 @@ NOALBS keeps a connection open to go-irl and uses the stats of the incoming SRT 
   },
 ```
 
-- `statsUrl`: URL to the [sls-srtla](https://github.com/AlexanderWagnerDev/sls-srtla) stats endpoint with the stream's stats key. The adapter reads the native `stats.v1` format, so no `&slsstats` or `&openirlstats` flag is needed. Works for plain SRT and SRTLA publishers.
+- `statsUrl`: URL to sls-srtla stats page
 
 ### Using OpenRTMP
 
