@@ -453,7 +453,7 @@ Example stream server object:
 ```
 
 - `streamServer`: Replace the entire `streamServer` section with the one of [these](#stream-server-objects).
-- `type`: Nginx, NodeMediaServer, Nimble, SrtLiveServer, SlsSrtla, Belabox, Mediamtx, WebSocket, or GoIrl
+- `type`: Nginx, NodeMediaServer, Nimble, SrtLiveServer, Belabox, Mediamtx, WebSocket, or GoIrl
 - `name`: A unique name to distinguish the server
 - `priority`: Decides which stream server to monitor when multiple are online. 0 is consired the highest.
 - `overrideScenes`: Optional field to override the default scenes
