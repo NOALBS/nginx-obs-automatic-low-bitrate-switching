@@ -294,7 +294,7 @@ The `config.json` file holds all the user configurations.
       "username2",
       "username3"
     ],
-    "language": "EN",                               // Language variants: `DE`, `DK`, `EN`, `ES`, `FR`, `IT`, `NB`, `NL`, `PL`, `PTBR`, `RU`, `SV`, `TR`, `ZHTW`
+    "language": "EN",                               // Language variants: `DE`, `DK`, `EN`, `ES`, `FR`, `IT`, `NB`, `NL`, `PL`, `PTBR`, `RU`, `SV`, `TR`, `ZHTW`, `AR`
     "prefix": "!",                                  // Prefix you want to use in chat to send commands to NOALBS from chat.
     "enablePublicCommands": false,                  // Enable or Disable public commands to anyone can use !bitrate in chat.
     "enableModCommands": true,                      // Enable or Disable mod only commands.
@@ -844,6 +844,7 @@ To change the language that you see in chat responses, locate or add the `"langu
 - `SV`: Swedish
 - `TR`: Turkish
 - `ZHTW`: Traditional Chinese (Taiwan)
+- `AR`: Arabic
 
 Example excerpt from the NOALBS `config.json` file:
 ```json
