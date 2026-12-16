@@ -203,9 +203,25 @@ async fn get_media_sources_rec(
         if let Some(ref input_kind) = item.input_kind
             && matches!(
                 input_kind.as_ref(),
-                "ffmpeg_source" | "vlc_source" | "irl_source" | "smooth_media_source"
+                "ffmpeg_source"
+                    | "vlc_source"
+                    | "irl_source"
+                    | "smooth_media_source"
+                    | "ingest_sync_player"
             )
         {
+            // Ingest Sync Player has no OBS media controls, so it has no media
+            // state to check. It is in the current scene, so it gets restarted.
+            if input_kind == "ingest_sync_player" {
+                sources.push(SourceItem {
+                    id: item.id,
+                    scene_name: current_name.to_owned(),
+                    source_name: item.source_name,
+                    source_kind: input_kind.to_owned(),
+                });
+                continue;
+            }
+
             let status = match client
                 .media_inputs()
                 .status(InputId::Name(&item.source_name))
@@ -453,7 +469,31 @@ impl BroadcastingSoftwareLogic for Obsv5 {
                         .await?;
 
                     if let Some(input) = source.settings.input {
-                        (Vec::from([input.to_lowercase()]), FixMethod::VendorRestart)
+                        (
+                            Vec::from([input.to_lowercase()]),
+                            FixMethod::VendorRestart {
+                                vendor: "obs-smooth-media",
+                                source: "Smooth Media Source",
+                            },
+                        )
+                    } else {
+                        continue;
+                    }
+                }
+                "ingest_sync_player" => {
+                    let source = client
+                        .inputs()
+                        .settings::<IngestSyncPlayer>(InputId::Name(&media.source_name))
+                        .await?;
+
+                    if let Some(url) = source.settings.url {
+                        (
+                            Vec::from([url.to_lowercase()]),
+                            FixMethod::VendorRestart {
+                                vendor: "ingest-sync-player",
+                                source: "Ingest Sync Player",
+                            },
+                        )
                     } else {
                         continue;
                     }
@@ -461,13 +501,10 @@ impl BroadcastingSoftwareLogic for Obsv5 {
                 s => unimplemented!("Fix not implemented for {}", s),
             };
 
-            if !media_inputs.iter().any(|m| {
-                m.starts_with("rtmp")
-                    || m.starts_with("srt")
-                    || m.starts_with("udp")
-                    || m.starts_with("rist")
-                    || m.starts_with("rtsp")
-            }) {
+            if !media_inputs
+                .iter()
+                .any(|m| is_stream_url(m, &media.source_kind))
+            {
                 continue;
             }
 
@@ -488,13 +525,13 @@ impl BroadcastingSoftwareLogic for Obsv5 {
                         .trigger_action(InputId::Name(&media.source_name), MediaAction::Restart)
                         .await?;
                 }
-                FixMethod::VendorRestart => {
+                FixMethod::VendorRestart { vendor, source } => {
                     let response = client
                         .general()
-                        .call_vendor_request::<_, SmoothMediaRestartResponse>(CallVendorRequest {
-                            vendor_name: "obs-smooth-media",
+                        .call_vendor_request::<_, VendorRestartResponse>(CallVendorRequest {
+                            vendor_name: vendor,
                             request_type: "RestartSource",
-                            request_data: &SmoothMediaRestartRequest {
+                            request_data: &VendorRestartRequest {
                                 source_name: &media.source_name,
                             },
                         })
@@ -502,9 +539,10 @@ impl BroadcastingSoftwareLogic for Obsv5 {
 
                     if !response.response_data.success {
                         return Err(error::Error::ObsVendorRequest(
-                            response.response_data.error.unwrap_or_else(|| {
-                                "Smooth Media Source restart failed".to_string()
-                            }),
+                            response
+                                .response_data
+                                .error
+                                .unwrap_or_else(|| format!("{source} restart failed")),
                         ));
                     }
                 }
@@ -883,9 +921,13 @@ enum FixMethod {
     /// applies them to the running stream, so writing settings it already
     /// has changes nothing; the restart has to be requested.
     MediaRestart,
-    /// Ask Smooth Media Source to restart through its obs-websocket vendor
-    /// request. Rewriting unchanged settings does not restart this source.
-    VendorRestart,
+    /// Ask the source's plugin to restart it through an obs-websocket vendor
+    /// `RestartSource` request (Smooth Media Source, Ingest Sync Player).
+    /// Rewriting unchanged settings does not restart these sources.
+    VendorRestart {
+        vendor: &'static str,
+        source: &'static str,
+    },
 }
 
 /// Settings specific to a **IRL** video source.
@@ -902,14 +944,33 @@ pub struct SmoothMediaSource {
     pub input: Option<String>,
 }
 
+/// Settings specific to an **Ingest Sync Player** input.
+#[derive(Deserialize)]
+pub struct IngestSyncPlayer {
+    /// URL of the remote stream.
+    pub url: Option<String>,
+}
+
+/// Whether a media input is a live stream that a fix can reconnect.
+fn is_stream_url(url: &str, source_kind: &str) -> bool {
+    const LIVE: [&str; 5] = ["rtmp", "srt", "udp", "rist", "rtsp"];
+    if LIVE.iter().any(|p| url.starts_with(p)) {
+        return true;
+    }
+
+    // Ingest Sync Player also plays WebRTC (WHEP) and HLS over HTTP(S).
+    source_kind == "ingest_sync_player" && ["http", "whep"].iter().any(|p| url.starts_with(p))
+}
+
+/// Request body of the `RestartSource` vendor request.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SmoothMediaRestartRequest<'a> {
+struct VendorRestartRequest<'a> {
     source_name: &'a str,
 }
 
 #[derive(Deserialize)]
-struct SmoothMediaRestartResponse {
+struct VendorRestartResponse {
     success: bool,
     #[serde(default)]
     error: Option<String>,
@@ -924,11 +985,11 @@ pub struct SlideshowFile {
 
 #[cfg(test)]
 mod tests {
-    use super::{SmoothMediaRestartRequest, SmoothMediaRestartResponse};
+    use super::{VendorRestartRequest, VendorRestartResponse, is_stream_url};
 
     #[test]
-    fn smooth_media_restart_uses_vendor_field_names() {
-        let request = SmoothMediaRestartRequest {
+    fn vendor_restart_uses_vendor_field_names() {
+        let request = VendorRestartRequest {
             source_name: "IRL feed",
         };
 
@@ -939,8 +1000,8 @@ mod tests {
     }
 
     #[test]
-    fn smooth_media_restart_reads_vendor_errors() {
-        let response: SmoothMediaRestartResponse = serde_json::from_value(serde_json::json!({
+    fn vendor_restart_reads_vendor_errors() {
+        let response: VendorRestartResponse = serde_json::from_value(serde_json::json!({
             "success": false,
             "error": "Source not found"
         }))
@@ -948,5 +1009,20 @@ mod tests {
 
         assert!(!response.success);
         assert_eq!(response.error.as_deref(), Some("Source not found"));
+    }
+
+    #[test]
+    fn stream_urls_by_source_kind() {
+        assert!(is_stream_url("srt://host:9000", "ffmpeg_source"));
+        assert!(!is_stream_url(
+            "http://host:8889/live/whep",
+            "ffmpeg_source"
+        ));
+        assert!(is_stream_url(
+            "http://host:8889/live/whep",
+            "ingest_sync_player"
+        ));
+        assert!(is_stream_url("rtmp://host/live", "ingest_sync_player"));
+        assert!(!is_stream_url("c:/videos/clip.mp4", "ingest_sync_player"));
     }
 }
