@@ -7,8 +7,9 @@
 //! - `publisher_connected` decides whether a publisher is live; an HTTP 200
 //!   alone does not.
 //! - `bitrate_kbps` is the payload bitrate of the last closed window. It is
-//!   `null` until the first window has closed and becomes `0` when no media
-//!   arrived for three windows, so a silent publisher cannot stay live.
+//!   `null` during initial warm-up and becomes `0` after three configured
+//!   windows without a closed sample on current servers. A publisher without
+//!   a measurement is not yet eligible for scene recovery.
 //! - `rtt_ms` is libsrt's RTT of the publisher socket; `null` means unknown and
 //!   is never treated as zero.
 //! - Fields the adapter does not know are ignored, the schema only gains
@@ -56,6 +57,14 @@ pub struct Stat {
     #[serde(default)]
     pub pkt_dropped_total: Option<u64>,
     #[serde(default)]
+    pub pkt_reorder_tolerance: Option<u64>,
+    #[serde(default)]
+    pub pkt_belated_total: Option<u64>,
+    #[serde(default)]
+    pub belated_avg_ms: Option<f64>,
+    #[serde(default)]
+    pub pkt_retrans_total: Option<u64>,
+    #[serde(default)]
     pub uptime_s: Option<u64>,
     /// SRTLA links; absent for plain SRT.
     #[serde(default)]
@@ -99,10 +108,12 @@ impl Stat {
 
     /// RTT when it is a real measurement.
     pub fn rtt(&self) -> Option<f64> {
-        self.rtt_ms.filter(|rtt| rtt.is_finite() && *rtt >= 0.0)
+        self.rtt_ms
+            .filter(|rtt| rtt.is_finite() && *rtt > 0.0)
+            .filter(|_| self.publisher_connected && self.bitrate_kbps != Some(0))
     }
 
-    /// Links that currently deliver data.
+    /// Links that are not marked stale (not necessarily delivering unique media).
     pub fn active_links(&self) -> Option<usize> {
         self.links.as_ref().map(|links| {
             links
@@ -114,7 +125,7 @@ impl Stat {
 
     fn rtt_message(&self) -> String {
         match self.rtt() {
-            Some(rtt) => format!(", {} ms", rtt.round()),
+            Some(rtt) => format!(", {} ms RTT", rtt.round()),
             None => String::new(),
         }
     }
@@ -126,11 +137,12 @@ impl Stat {
             return SwitchType::Offline;
         }
 
-        // Connected, but the first bitrate window has not closed yet: no
-        // sample to act on. The server turns this into 0 after three windows
-        // without media, so it cannot stick.
+        // A connected publisher without a sample is not yet verified live.
+        // Previous would select it over a healthy backup and can become Normal
+        // on a server change. Wait for a measurement without assuming a fixed
+        // server-side window length (including on older servers).
         let Some(bitrate) = self.bitrate() else {
-            return SwitchType::Previous;
+            return SwitchType::Offline;
         };
 
         if let Some(offline) = triggers.offline
@@ -170,8 +182,7 @@ impl Stat {
     }
 }
 
-/// The stats URL without query, fragment or credentials, safe for logs.
-/// The query carries the stats key.
+/// The stats URL without query, fragment, credentials or sensitive path data.
 pub fn redact_url(url: &str) -> String {
     match reqwest::Url::parse(url) {
         Ok(mut parsed) => {
@@ -179,13 +190,16 @@ pub fn redact_url(url: &str) -> String {
             parsed.set_fragment(None);
             let _ = parsed.set_username("");
             let _ = parsed.set_password(None);
+            if parsed.path() != "/stats" {
+                parsed.set_path("/");
+            }
             parsed.to_string()
         }
         Err(_) => "<invalid stats url>".to_string(),
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlsSrtla {
     /// URL of the sls-srtla stats endpoint with the stream's stats key
@@ -197,21 +211,25 @@ pub struct SlsSrtla {
     pub client: reqwest::Client,
 }
 
+impl std::fmt::Debug for SlsSrtla {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SlsSrtla")
+            .field("stats_url", &redact_url(&self.stats_url))
+            .finish_non_exhaustive()
+    }
+}
+
 impl SlsSrtla {
     pub async fn fetch(&self) -> Result<Stat, StatsError> {
-        let res = self
+        let mut res = self
             .client
             .get(&self.stats_url)
             .timeout(REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|e| {
-                // reqwest errors embed the URL, which carries the key.
-                error!(
-                    "Stats page is unreachable ({}), {}",
-                    redact_url(&self.stats_url),
-                    e.without_url()
-                );
+            .map_err(|_| {
+                // Error sources (including redirect failures) can embed secrets.
+                error!("Stats page is unreachable ({})", redact_url(&self.stats_url));
                 StatsError::Unreachable
             })?;
 
@@ -234,30 +252,38 @@ impl SlsSrtla {
             return Err(StatsError::TooLarge);
         }
 
-        let body = res.bytes().await.map_err(|e| {
-            error!(
-                "Error reading stats ({}), {}",
-                redact_url(&self.stats_url),
-                e.without_url()
-            );
+        let mut body = Vec::new();
+        while let Some(chunk) = res.chunk().await.map_err(|_| {
+            error!("Error reading stats ({})", redact_url(&self.stats_url));
             StatsError::Unreachable
-        })?;
-        if body.len() > MAX_BODY_BYTES {
-            error!("Stats body too large ({})", redact_url(&self.stats_url));
-            return Err(StatsError::TooLarge);
+        })? {
+            if chunk.len() > MAX_BODY_BYTES - body.len() {
+                error!("Stats body too large ({})", redact_url(&self.stats_url));
+                return Err(StatsError::TooLarge);
+            }
+            body.extend_from_slice(&chunk);
         }
 
         let stat = Stat::parse(&body).inspect_err(|e| match e {
-            StatsError::UnsupportedSchema(schema) => warn!(
-                "Unsupported stats schema {:?} ({}), expected {}",
-                schema,
+            StatsError::UnsupportedSchema(_) => warn!(
+                "Unsupported stats schema ({}), expected {}",
                 redact_url(&self.stats_url),
                 SUPPORTED_SCHEMA
             ),
             _ => error!("Error parsing stats ({})", redact_url(&self.stats_url)),
         })?;
 
-        trace!("{:#?}", stat);
+        // Only numeric/boolean diagnostics; never log untrusted response strings.
+        trace!(
+            publisher_connected = stat.publisher_connected,
+            bitrate_kbps = ?stat.bitrate_kbps,
+            rtt_ms = ?stat.rtt(),
+            pkt_reorder_tolerance = ?stat.pkt_reorder_tolerance,
+            pkt_belated_total = ?stat.pkt_belated_total,
+            belated_avg_ms = ?stat.belated_avg_ms.filter(|v| v.is_finite()),
+            pkt_retrans_total = ?stat.pkt_retrans_total,
+            "sls-srtla stats"
+        );
         Ok(stat)
     }
 
@@ -304,11 +330,11 @@ impl StreamServersCommands for SlsSrtla {
         if let Some(latency) = stats.latency_ms {
             parts[0].push_str(&format!(" at {} ms latency", latency));
         }
-        if let Some(loss) = stats.pkt_loss_rate.filter(|l| l.is_finite()) {
+        if let Some(loss) = stats.pkt_loss_rate.filter(|l| (0.0..=100.0).contains(l)) {
             parts.push(format!("loss {:.1}%", loss));
         }
         if let Some(dropped) = stats.pkt_dropped_total {
-            parts.push(format!("dropped {} packets", dropped));
+            parts.push(format!("server drops {}", dropped));
         }
         if let Some(links) = stats.active_links() {
             let total = stats.links.as_ref().map_or(0, Vec::len);
@@ -407,9 +433,9 @@ mod tests {
     }
 
     #[test]
-    fn connected_without_first_window_keeps_previous_scene() {
+    fn connected_without_first_window_is_not_eligible_for_recovery() {
         let stat = with(LIVE, "bitrate_kbps", "null");
-        assert_eq!(stat.decide(&triggers()), SwitchType::Previous);
+        assert_eq!(stat.decide(&triggers()), SwitchType::Offline);
     }
 
     #[test]
@@ -471,6 +497,34 @@ mod tests {
     }
 
     #[test]
+    fn zero_rtt_and_rtt_from_silent_publisher_are_not_measurements() {
+        assert_eq!(with(LIVE, "rtt_ms", "0").rtt(), None);
+        assert_eq!(with(LIVE, "bitrate_kbps", "0").rtt(), None);
+    }
+
+    #[test]
+    fn optional_reorder_and_belated_metrics_do_not_change_switching() {
+        let old = Stat::parse(BONDED.as_bytes()).unwrap();
+        assert_eq!(old.pkt_belated_total, None);
+        let mut body: serde_json::Value = serde_json::from_str(BONDED).unwrap();
+        body["pkt_reorder_tolerance"] = serde_json::json!(12);
+        body["pkt_belated_total"] = serde_json::json!(1000);
+        body["belated_avg_ms"] = serde_json::json!(35.5);
+        let stat = Stat::parse(body.to_string().as_bytes()).unwrap();
+        assert_eq!(stat.pkt_reorder_tolerance, Some(12));
+        assert_eq!(stat.pkt_belated_total, Some(1000));
+        assert_eq!(stat.belated_avg_ms, Some(35.5));
+        assert_eq!(stat.decide(&triggers()), SwitchType::Normal);
+        body["pkt_belated_total"] = serde_json::Value::Null;
+        assert_eq!(
+            Stat::parse(body.to_string().as_bytes())
+                .unwrap()
+                .pkt_belated_total,
+            None
+        );
+    }
+
+    #[test]
     fn huge_bitrate_saturates() {
         let stat = with(LIVE, "bitrate_kbps", "99999999999");
         assert_eq!(stat.bitrate(), Some(u32::MAX));
@@ -517,6 +571,14 @@ mod tests {
             "https://relay.example:8181/stats"
         );
         assert_eq!(redact_url("not a url sts_secret"), "<invalid stats url>");
+        assert_eq!(
+            redact_url("https://relay.example/stats/live_secret?key=sts_secret"),
+            "https://relay.example/"
+        );
+        let a = adapter("https://user:pw@relay.example/stats/live_secret?key=sts_secret".into());
+        let debug = format!("{a:?}");
+        assert!(!debug.contains("secret"));
+        assert!(!debug.contains("user:pw"));
     }
 
     #[test]
@@ -556,17 +618,69 @@ mod tests {
         }
     }
 
+    // Serve a raw HTTP response to exercise framing independently of Content-Length.
+    async fn serve_raw(response: String) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let _ = sock.read(&mut buf).await;
+                let _ = sock.write_all(response.as_bytes()).await;
+            }
+        });
+        format!("http://{}/stats?key=sts_secret", addr)
+    }
+
+    #[tokio::test]
+    async fn response_body_limit_checks_actual_bytes_and_declared_length() {
+        for size in [MAX_BODY_BYTES, MAX_BODY_BYTES + 1] {
+            let body = format!("{LIVE}{}", " ".repeat(size - LIVE.len()));
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n{body}"
+            );
+            let a = adapter(serve_raw(response).await);
+            let result = a.fetch().await;
+            if size == MAX_BODY_BYTES {
+                assert!(result.is_ok());
+            } else {
+                assert_eq!(result, Err(StatsError::TooLarge));
+            }
+        }
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            MAX_BODY_BYTES + 1
+        );
+        let a = adapter(serve_raw(response).await);
+        assert_eq!(a.fetch().await, Err(StatsError::TooLarge));
+    }
+
+    #[tokio::test]
+    async fn chunked_body_cannot_exceed_limit() {
+        let mut response = String::from(
+            "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n",
+        );
+        let chunk = " ".repeat(MAX_BODY_BYTES / 2);
+        for _ in 0..3 {
+            response.push_str(&format!("{:x}\r\n{chunk}\r\n", chunk.len()));
+        }
+        response.push_str("0\r\n\r\n");
+        let a = adapter(serve_raw(response).await);
+        assert_eq!(a.fetch().await, Err(StatsError::TooLarge));
+    }
+
     #[tokio::test]
     async fn live_server_answer_is_normal() {
         let a = adapter(serve(200, LIVE, Duration::ZERO).await);
         assert_eq!(a.switch(&triggers()).await, SwitchType::Normal);
         assert_eq!(
             a.bitrate().await.message.as_deref(),
-            Some("1699 Kbps, 41 ms")
+            Some("1699 Kbps, 41 ms RTT")
         );
         assert_eq!(
             a.source_info().await.as_deref(),
-            Some("1699 Kbps, 41 ms at 2000 ms latency | loss 0.4% | dropped 0 packets")
+            Some("1699 Kbps, 41 ms RTT at 2000 ms latency | loss 0.4% | server drops 0")
         );
     }
 
@@ -575,7 +689,7 @@ mod tests {
         let a = adapter(serve(200, BONDED, Duration::ZERO).await);
         assert_eq!(
             a.source_info().await.as_deref(),
-            Some("3000 Kbps, 60 ms at 2000 ms latency | loss 0.0% | dropped 0 packets | 1/2 links")
+            Some("3000 Kbps, 60 ms RTT at 2000 ms latency | loss 0.0% | server drops 0 | 1/2 links")
         );
     }
 
