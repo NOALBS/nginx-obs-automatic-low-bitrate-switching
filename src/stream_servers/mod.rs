@@ -63,12 +63,6 @@ pub trait Bsl: SwitchLogic + StreamServersCommands + Send + Sync {
     fn delay_normal_recovery(&self) -> bool {
         false
     }
-
-    /// Whether Previous means an initial measurement is still pending.
-    /// Other providers retain the normal previous-scene behavior.
-    fn previous_is_pending(&self) -> bool {
-        false
-    }
 }
 
 #[derive(Debug)]

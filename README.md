@@ -791,27 +791,14 @@ NOALBS keeps a connection open to go-irl and uses the stats of the incoming SRT 
 
 ### Using sls-srtla
 
-[sls-srtla](https://github.com/AlexanderWagnerDev/sls-srtla) supports plain SRT
-and bonded SRTLA publishers using its native `stats.v1` endpoint.
-
 ```JSON
   "streamServer": {
     "type": "SlsSrtla",
-    "statsUrl": "http://127.0.0.1:8080/stats?key=sts_REPLACE_ME"
-  }
+    "statsUrl": "http://hostname:8080/stats?key=sts_0123456789abcdef",
+  },
 ```
 
-- `statsUrl`: use the per-stream stats key returned when creating or rotating
-  a stream's stats key. An administrative API token is not required.
-  Do not add the `slsstats` or `openirlstats` compatibility flags.
-- For remote access, use an HTTPS reverse proxy, e.g.
-  `https://relay.example.com/stats?key=sts_REPLACE_ME`.
-- The existing bitrate and RTT triggers apply. Recovery requires the first
-  measured bitrate; during initial measurement the current scene is kept
-  unless a measured backup is available. Disconnected publishers and measured
-  zero bitrate are offline.
-  The payload bitrate is the last closed measurement window, not the
-  average throughput since connection.
+- `statsUrl`: URL to sls-srtla stats page
 
 ### Using OpenRTMP
 

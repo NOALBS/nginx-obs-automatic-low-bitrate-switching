@@ -8,8 +8,7 @@
 //!   alone does not.
 //! - `bitrate_kbps` is the payload bitrate of the last closed window. It is
 //!   `null` during initial warm-up and becomes `0` after three configured
-//!   windows without a closed sample on current servers. A publisher without
-//!   a measurement is not yet eligible for scene recovery.
+//!   windows without a closed sample on current servers.
 //! - `rtt_ms` is libsrt's RTT of the publisher socket; `null` means unknown and
 //!   is never treated as zero.
 //! - Fields the adapter does not know are ignored, the schema only gains
@@ -137,8 +136,7 @@ impl Stat {
             return SwitchType::Offline;
         }
 
-        // A connected publisher without a sample is not yet verified live.
-        // The switcher defers this adapter's Previous until a sample arrives,
+        // No bitrate measurement yet: use NOALBS' existing Previous behavior
         // without assuming a fixed server-side window length.
         let Some(bitrate) = self.bitrate() else {
             return SwitchType::Previous;
@@ -352,10 +350,6 @@ impl Bsl for SlsSrtla {
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
     }
-
-    fn previous_is_pending(&self) -> bool {
-        true
-    }
 }
 
 #[cfg(test)]
@@ -439,10 +433,9 @@ mod tests {
     }
 
     #[test]
-    fn connected_without_first_window_is_pending() {
+    fn connected_without_first_window_returns_previous() {
         let stat = with(LIVE, "bitrate_kbps", "null");
         assert_eq!(stat.decide(&triggers()), SwitchType::Previous);
-        assert!(adapter("http://localhost/stats".into()).previous_is_pending());
     }
 
     #[test]
