@@ -789,6 +789,17 @@ NOALBS keeps a connection open to go-irl and uses the stats of the incoming SRT 
 
 - `statsUrl`: URL to OpenIRL stats page
 
+### Using sls-srtla
+
+```JSON
+  "streamServer": {
+    "type": "SlsSrtla",
+    "statsUrl": "http://hostname:8080/stats?key=sts_0123456789abcdef",
+  },
+```
+
+- `statsUrl`: URL to sls-srtla stats page
+
 ### Using OpenRTMP
 
 ```JSON
