@@ -138,11 +138,10 @@ impl Stat {
         }
 
         // A connected publisher without a sample is not yet verified live.
-        // Previous would select it over a healthy backup and can become Normal
-        // on a server change. Wait for a measurement without assuming a fixed
-        // server-side window length (including on older servers).
+        // The switcher defers this adapter's Previous until a sample arrives,
+        // without assuming a fixed server-side window length.
         let Some(bitrate) = self.bitrate() else {
-            return SwitchType::Offline;
+            return SwitchType::Previous;
         };
 
         if let Some(offline) = triggers.offline
@@ -185,7 +184,7 @@ impl Stat {
 /// The stats URL without query, fragment, credentials or sensitive path data.
 pub fn redact_url(url: &str) -> String {
     match reqwest::Url::parse(url) {
-        Ok(mut parsed) => {
+        Ok(mut parsed) if matches!(parsed.scheme(), "http" | "https") && parsed.has_host() => {
             parsed.set_query(None);
             parsed.set_fragment(None);
             let _ = parsed.set_username("");
@@ -195,7 +194,7 @@ pub fn redact_url(url: &str) -> String {
             }
             parsed.to_string()
         }
-        Err(_) => "<invalid stats url>".to_string(),
+        _ => "<invalid stats url>".to_string(),
     }
 }
 
@@ -229,7 +228,10 @@ impl SlsSrtla {
             .await
             .map_err(|_| {
                 // Error sources (including redirect failures) can embed secrets.
-                error!("Stats page is unreachable ({})", redact_url(&self.stats_url));
+                error!(
+                    "Stats page is unreachable ({})",
+                    redact_url(&self.stats_url)
+                );
                 StatsError::Unreachable
             })?;
 
@@ -350,6 +352,10 @@ impl Bsl for SlsSrtla {
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
         self
     }
+
+    fn previous_is_pending(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
@@ -433,9 +439,10 @@ mod tests {
     }
 
     #[test]
-    fn connected_without_first_window_is_not_eligible_for_recovery() {
+    fn connected_without_first_window_is_pending() {
         let stat = with(LIVE, "bitrate_kbps", "null");
-        assert_eq!(stat.decide(&triggers()), SwitchType::Offline);
+        assert_eq!(stat.decide(&triggers()), SwitchType::Previous);
+        assert!(adapter("http://localhost/stats".into()).previous_is_pending());
     }
 
     #[test]
@@ -571,6 +578,7 @@ mod tests {
             "https://relay.example:8181/stats"
         );
         assert_eq!(redact_url("not a url sts_secret"), "<invalid stats url>");
+        assert_eq!(redact_url("mailto:sts_secret"), "<invalid stats url>");
         assert_eq!(
             redact_url("https://relay.example/stats/live_secret?key=sts_secret"),
             "https://relay.example/"
@@ -637,9 +645,7 @@ mod tests {
     async fn response_body_limit_checks_actual_bytes_and_declared_length() {
         for size in [MAX_BODY_BYTES, MAX_BODY_BYTES + 1] {
             let body = format!("{LIVE}{}", " ".repeat(size - LIVE.len()));
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n{body}"
-            );
+            let response = format!("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n{body}");
             let a = adapter(serve_raw(response).await);
             let result = a.fetch().await;
             if size == MAX_BODY_BYTES {

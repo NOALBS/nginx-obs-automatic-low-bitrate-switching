@@ -112,6 +112,12 @@ impl Switcher {
         let (mut server, mut current_switch_type) =
             Self::get_online_stream_server(stream_servers, triggers).await;
 
+        // A pending measurement must not restore a saved scene, trigger
+        // instant recovery, or change which server was last used.
+        if Self::is_pending(server, current_switch_type) {
+            return Ok(());
+        }
+
         let instant_recover = instant_recover
             && *prev_switch_type == SwitchType::Offline
             && current_switch_type != SwitchType::Offline;
@@ -248,11 +254,21 @@ impl Switcher {
         Ok(())
     }
 
-    /// Gets the first online stream server with current status
+    fn is_pending(
+        server: Option<&stream_servers::StreamServer>,
+        switch_type: SwitchType,
+    ) -> bool {
+        switch_type == SwitchType::Previous
+            && server.is_some_and(|s| s.stream_server.previous_is_pending())
+    }
+
+    /// Gets the first online stream server with current status.
+    /// Pending providers are considered only if no measured server is available.
     async fn get_online_stream_server<'a>(
         stream_servers: &'a [stream_servers::StreamServer],
         triggers: &'a Triggers,
     ) -> (Option<&'a stream_servers::StreamServer>, SwitchType) {
+        let mut pending = None;
         for server in stream_servers {
             if !server.enabled {
                 continue;
@@ -264,10 +280,17 @@ impl Switcher {
                 continue;
             }
 
+            if Self::is_pending(Some(server), switch_type) {
+                pending.get_or_insert(server);
+                continue;
+            }
+
             return (Some(server), switch_type);
         }
 
-        (None, SwitchType::Offline)
+        pending.map_or((None, SwitchType::Offline), |server| {
+            (Some(server), SwitchType::Previous)
+        })
     }
 
     fn should_instant_degrade(
@@ -504,4 +527,80 @@ pub enum SwitchType {
     Low,
     Previous,
     Offline,
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stream_servers::{SlsSrtla, StreamServer};
+
+    async fn stats_server(name: &str, bitrate: Option<u64>) -> StreamServer {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = serde_json::json!({
+            "schema": "stats.v1",
+            "publisher_connected": true,
+            "bitrate_kbps": bitrate,
+        })
+        .to_string();
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0; 2048];
+                let _ = socket.read(&mut buf).await;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        StreamServer {
+            stream_server: Box::new(SlsSrtla {
+                stats_url: format!("http://{addr}/stats"),
+                client: reqwest::Client::new(),
+            }),
+            name: name.into(),
+            priority: None,
+            override_scenes: None,
+            depends_on: None,
+            enabled: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn pending_primary_does_not_displace_measured_backup() {
+        let servers = [
+            stats_server("primary", None).await,
+            stats_server("backup", Some(3000)).await,
+        ];
+        let triggers = Triggers::default();
+        let (server, status) = Switcher::get_online_stream_server(&servers, &triggers).await;
+        assert_eq!(server.unwrap().name, "backup");
+        assert_eq!(status, SwitchType::Normal);
+    }
+
+    #[tokio::test]
+    async fn pending_primary_alone_defers_scene_recovery() {
+        let servers = [stats_server("primary", None).await];
+        let triggers = Triggers::default();
+        let (server, status) = Switcher::get_online_stream_server(&servers, &triggers).await;
+        assert_eq!(server.unwrap().name, "primary");
+        assert!(Switcher::is_pending(server, status));
+    }
+
+    #[tokio::test]
+    async fn measured_primary_takes_priority_again() {
+        let servers = [
+            stats_server("primary", Some(3000)).await,
+            stats_server("backup", Some(3000)).await,
+        ];
+        let triggers = Triggers::default();
+        let (server, status) = Switcher::get_online_stream_server(&servers, &triggers).await;
+        assert_eq!(server.unwrap().name, "primary");
+        assert_eq!(status, SwitchType::Normal);
+    }
 }

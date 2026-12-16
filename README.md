@@ -807,8 +807,9 @@ and bonded SRTLA publishers using its native `stats.v1` endpoint.
 - For remote access, use an HTTPS reverse proxy, e.g.
   `https://relay.example.com/stats?key=sts_REPLACE_ME`.
 - The existing bitrate and RTT triggers apply. Recovery requires the first
-  measured bitrate; an unmeasured publisher will not displace a healthy
-  backup. Disconnected publishers and measured zero bitrate are offline.
+  measured bitrate; during initial measurement the current scene is kept
+  unless a measured backup is available. Disconnected publishers and measured
+  zero bitrate are offline.
   The payload bitrate is the last closed measurement window, not the
   average throughput since connection.
 
