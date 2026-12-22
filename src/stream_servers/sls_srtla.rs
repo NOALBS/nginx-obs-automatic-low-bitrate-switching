@@ -11,8 +11,9 @@
 //!   windows without a closed sample on current servers.
 //! - `rtt_ms` is libsrt's RTT of the publisher socket; `null` means unknown and
 //!   is never treated as zero.
-//! - Fields the adapter does not know are ignored, the schema only gains
-//!   fields within `stats.v1`.
+//! - Unknown fields are ignored. The publisher key and internal stream ID
+//!   were removed from single-stream `stats.v1` bodies in sls-srtla 0.1.3;
+//!   this adapter does not depend on either field.
 
 use std::time::Duration;
 
@@ -356,18 +357,21 @@ impl Bsl for SlsSrtla {
 mod tests {
     use super::*;
 
-    const LIVE: &str = r#"{"schema":"stats.v1","publisher":"live_hsgif789","stream_id":1,
+    const LIVE: &str = r#"{"schema":"stats.v1",
         "bitrate_kbps":1699,"throughput_kbps":1706,"pkt_loss_total":12,
-        "pkt_loss_rate":0.4,"pkt_dropped_total":0,"pkt_retrans_total":11,
-        "pkt_reorder_distance":2,"rtt_ms":41.2,"latency_ms":2000,"buffer_ms":1986,
-        "uptime_s":68,"players":1,"state":"live","publisher_connected":true,
+        "pkt_loss_rate":0.4,"pkt_rcv_drop_total":0,"pkt_dropped_total":0,"pkt_retrans_total":11,
+        "pkt_reorder_distance":2,"pkt_reorder_tolerance":2,"pkt_belated_total":1,
+        "belated_avg_ms":14.2,"rtt_ms":41.2,"latency_ms":2000,"buffer_ms":1986,
+        "uptime_s":68,"players":1,"player_drops":[{"id":1,"packets_dropped":0}],
+        "state":"live","publisher_connected":true,
         "health":0.99}"#;
 
-    const BONDED: &str = r#"{"schema":"stats.v1","publisher":"live_x","stream_id":1,
+    const BONDED: &str = r#"{"schema":"stats.v1",
         "bitrate_kbps":3000,"throughput_kbps":2900,"pkt_loss_total":0,
-        "pkt_loss_rate":0.0,"pkt_dropped_total":0,"pkt_retrans_total":0,
-        "pkt_reorder_distance":0,"rtt_ms":60.0,"latency_ms":2000,"buffer_ms":1990,
-        "uptime_s":10,"players":0,"state":"live","publisher_connected":true,
+        "pkt_loss_rate":0.0,"pkt_rcv_drop_total":0,"pkt_dropped_total":0,"pkt_retrans_total":0,
+        "pkt_reorder_distance":0,"pkt_reorder_tolerance":0,"pkt_belated_total":0,
+        "belated_avg_ms":null,"rtt_ms":60.0,"latency_ms":2000,"buffer_ms":1990,
+        "uptime_s":10,"players":0,"player_drops":[],"state":"live","publisher_connected":true,
         "links":[{"link_id":"0a1b2c3d","state":"active","stale":false,"age_ms":12,
         "uptime_s":60,"throughput_kbps":1000,"unique_kbps":null,"share_pct":null,
         "dup_pkts":0,"retrans_pkts":0,"jitter_ms":0.4,"owd_rel_ms":0.0,
@@ -378,11 +382,12 @@ mod tests {
         "rtt_est_ms":null,"rtt_est_method":null,"ack_stride":10}],
         "health":1.0}"#;
 
-    const OFFLINE: &str = r#"{"schema":"stats.v1","publisher":"live_x","stream_id":1,
+    const OFFLINE: &str = r#"{"schema":"stats.v1",
         "bitrate_kbps":null,"throughput_kbps":null,"pkt_loss_total":0,
-        "pkt_loss_rate":null,"pkt_dropped_total":0,"pkt_retrans_total":0,
-        "pkt_reorder_distance":0,"rtt_ms":null,"latency_ms":2000,"buffer_ms":null,
-        "uptime_s":0,"players":0,"state":"gone","publisher_connected":false,
+        "pkt_loss_rate":null,"pkt_rcv_drop_total":0,"pkt_dropped_total":0,"pkt_retrans_total":0,
+        "pkt_reorder_distance":0,"pkt_reorder_tolerance":0,"pkt_belated_total":0,
+        "belated_avg_ms":null,"rtt_ms":null,"latency_ms":2000,"buffer_ms":null,
+        "uptime_s":0,"players":0,"player_drops":[],"state":"gone","publisher_connected":false,
         "health":null}"#;
 
     fn with(body: &str, field: &str, value: &str) -> Stat {
@@ -504,9 +509,14 @@ mod tests {
 
     #[test]
     fn optional_reorder_and_belated_metrics_do_not_change_switching() {
-        let old = Stat::parse(BONDED.as_bytes()).unwrap();
-        assert_eq!(old.pkt_belated_total, None);
         let mut body: serde_json::Value = serde_json::from_str(BONDED).unwrap();
+        let fields = body.as_object_mut().unwrap();
+        for field in ["pkt_reorder_tolerance", "pkt_belated_total", "belated_avg_ms"] {
+            fields.remove(field);
+        }
+        let old = Stat::parse(body.to_string().as_bytes()).unwrap();
+        assert_eq!(old.pkt_belated_total, None);
+        assert_eq!(old.decide(&triggers()), SwitchType::Normal);
         body["pkt_reorder_tolerance"] = serde_json::json!(12);
         body["pkt_belated_total"] = serde_json::json!(1000);
         body["belated_avg_ms"] = serde_json::json!(35.5);
@@ -535,6 +545,25 @@ mod tests {
     fn unknown_fields_are_ignored() {
         let stat = with(LIVE, "some_future_field", r#"{"x":1}"#);
         assert_eq!(stat.bitrate(), Some(1699));
+    }
+
+    #[test]
+    fn legacy_and_current_stats_have_identical_switching() {
+        for fixture in [LIVE, BONDED, OFFLINE] {
+            let current = Stat::parse(fixture.as_bytes()).unwrap();
+            let mut legacy: serde_json::Value = serde_json::from_str(fixture).unwrap();
+            let fields = legacy.as_object_mut().unwrap();
+            assert!(!fields.contains_key("publisher"));
+            assert!(!fields.contains_key("stream_id"));
+            fields.remove("pkt_rcv_drop_total");
+            fields.remove("player_drops");
+            fields.insert("publisher".into(), serde_json::json!("live_example"));
+            fields.insert("stream_id".into(), serde_json::json!(1));
+
+            let legacy = Stat::parse(legacy.to_string().as_bytes()).unwrap();
+            assert_eq!(legacy, current);
+            assert_eq!(legacy.decide(&triggers()), current.decide(&triggers()));
+        }
     }
 
     #[test]
