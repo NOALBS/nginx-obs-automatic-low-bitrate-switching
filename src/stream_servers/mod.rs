@@ -17,6 +17,7 @@ pub mod openirl;
 pub mod openrtmp;
 pub mod rist;
 pub mod sls;
+pub mod sls_srtla;
 pub mod websocket;
 pub mod xiu;
 
@@ -32,6 +33,7 @@ pub use openirl::OpenIRL;
 pub use openrtmp::OpenRTMP;
 pub use rist::Rist;
 pub use sls::SrtLiveServer;
+pub use sls_srtla::SlsSrtla;
 pub use websocket::WebSocketStats;
 pub use xiu::Xiu;
 
