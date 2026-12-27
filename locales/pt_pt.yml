@@ -1,0 +1,97 @@
+start:
+    success: Transmissão iniciada com sucesso
+    error: "Erro, não é possível iniciar a transmissão: %{error}"
+startTwitchTranscoding:
+    trying: A tentar iniciar a transmissão com transcodificação
+    successNoTranscoding: Transmissão iniciada com sucesso sem transcodificação
+    success: Transmissão iniciada com transcodificação%{attemptsMessage}
+    attempts: ", foram precisas %{count} tentativas"
+stop:
+    success: Transmissão terminada com sucesso
+    raid: A transmissão terminou e foi feito raid a %{display_channel}, segue este link %{channel}
+    error: "Erro, não é possível terminar a transmissão: %{error}"
+switch:
+    noParams: Nenhuma cena indicada
+    success: Cena mudada com sucesso para "%{scene}"
+    error: Erro, não é possível mudar para a cena "%{scene}"
+source:
+    noParams: Nenhuma fonte indicada
+    success: Fonte "%{name}" %{status} com sucesso
+    error: Erro ao ativar/desativar a fonte "%{name}"
+    enabled: ativada
+    disabled: desativada
+bitrate:
+    success: "%{name}: %{message}"
+    error: "Sem ligação :("
+trigger:
+    success: Trigger definido com sucesso para %{number}
+    successDisabled: Trigger desativado com sucesso
+    error: Erro ao editar o trigger, %{number} não é um valor válido
+    current: "Trigger atual: %{number}"
+    disabled: O trigger atual está desativado
+sourceinfo:
+    noInfo: Sem informações
+    notFound: "Erro, não foi encontrado nenhum servidor com o nome: %{name}"
+serverinfo:
+    noInfo: Não há informações do servidor disponíveis
+    success: "cena: %{scene}, bitrate: %{bitrate} Kbps, fps: %{fps}, frames perdidos por: rede: %{network}, atraso de renderização: %{rendering}, atraso de codificação: %{encoding}, CPU: %{cpu}, memória: %{memory}, espaço livre em disco: %{disk}"
+rec:
+    started: Gravação iniciada
+    stopped: Gravação terminada
+    errorStatus: Erro ao obter o estado da gravação
+    errorToggle: Erro ao iniciar/terminar a gravação
+fix:
+    try: A tentar corrigir a transmissão
+    error: Erro ao corrigir a transmissão
+refresh:
+    try: A atualizar a transmissão
+    error: Erro ao atualizar a transmissão
+    success: Atualização da transmissão concluída
+    noScene: Nenhuma cena de atualização definida, a usar a correção em vez disso
+alias:
+    success: Alias adicionado %{alias} -> %{command}
+    removed: Alias %{alias} removido
+    errorCommand: O comando %{command} não existe
+    errorAlias: O alias %{alias} não existe
+    errorAlreadyUsed: "%{alias} já está a ser usado como alias"
+    errorIncorrectArguments: Erro, os argumentos indicados estão incorretos
+sceneSwitch:
+    switch: Cena mudada para "%{scene}"
+offlineTimeout:
+    timeout: Tempo limite offline atingido, a terminar a transmissão
+handleCommands:
+    public: "Comandos públicos: %{condition}"
+    mod: "Comandos de mod: %{condition}"
+    notify: "Notificação de mudança automática: %{condition}"
+    autostop: "Paragem automática da transmissão: %{condition}"
+    enabled: ativado
+    disabled: desativado
+noalbs:
+    prefix: Prefixo do NOALBS atualizado para %{prefix}
+    errorPrefix: Não é possível atualizar o prefixo do NOALBS
+    switcherEnabled: Mudança automática de cenas ativada com sucesso
+    switcherDisabled: Mudança automática de cenas desativada com sucesso
+    instantSwitch: "Mudança instantânea ao recuperar: %{condition}"
+    langError: Não é possível atualizar o idioma do NOALBS
+    langErrorInvalid: Erro ao editar o idioma, %{lang} não é um valor válido
+    langSuccess: Idioma do NOALBS atualizado para %{lang}
+    retryCount: "Número de tentativas atual: %{count}"
+    retryError: Erro ao editar o número de tentativas, %{count} não é um valor válido
+    retrySuccess: Número de tentativas definido para %{count}
+    ignoreAdded: "%{username} adicionado à lista de ignorados do NOALBS"
+    ignoreRemoved: "%{username} removido da lista de ignorados do NOALBS"
+    ignoreNoUsername: Nenhum nome de utilizador indicado
+scene:
+    success: A mudar para a cena %{scene}
+    error: Nenhuma cena %{scene} definida
+collection:
+    noParams: Nenhuma coleção indicada
+    notFound: "Erro, não foi encontrada nenhuma coleção com o nome: %{collection}"
+    success: Coleção mudada com sucesso para "%{collection}"
+    error: Erro, não é possível mudar para a coleção "%{collection}"
+    note: "Nota: o perfil só é alterado quando não estiveres a transmitir"
+streamserver:
+    noParams: Nenhum servidor de transmissão indicado
+    notFound: "Erro, não foi encontrado nenhum servidor de transmissão com o nome: %{name}"
+    successEnabled: Servidor de transmissão %{name} ativado com sucesso
+    successDisabled: Servidor de transmissão %{name} desativado com sucesso
